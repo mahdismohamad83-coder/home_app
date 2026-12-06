@@ -30,47 +30,33 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Clean pubspec from unused audio packages
+      - name: Save google-services.json and recreate android
         run: |
-          python3 -c '
-          import os, re
-          if os.path.exists("pubspec.yaml"):
-              with open("pubspec.yaml", "r", encoding="utf-8") as f:
-                  lines = f.readlines()
-              out = []
-              skip = False
-              for line in lines:
-                  if re.match(r"^\s*(text_to_speech|flutter_tts|audioplayers|just_audio)\s*:", line):
-                      skip = True
-                      continue
-                  if skip:
-                      if line.strip() == "" or line.startswith("  ") or line.startswith("\t"):
-                          continue
-                      else:
-                          skip = False
-                  out.append(line)
-              with open("pubspec.yaml", "w", encoding="utf-8") as f:
-                  f.writelines(out)
-          if os.path.exists("pubspec.lock"):
-              os.remove("pubspec.lock")
-          '
-
-      - name: Create Clean Android Project and Set App Name
-        run: |
+          if [ -f "android/app/google-services.json" ]; then
+            cp android/app/google-services.json /tmp/google-services.json
+          fi
           rm -rf android
           flutter create . --platforms=android --org com.example.homefinder
+          mkdir -p android/app
+          if [ -f "/tmp/google-services.json" ]; then
+            cp /tmp/google-services.json android/app/google-services.json
+          fi
           python3 -c '
           import re
           path = "android/app/src/main/AndroidManifest.xml"
           with open(path, "r", encoding="utf-8") as f:
               content = f.read()
-          content = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"وسایلم کجاست؟\"", content)
+          content = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"وسایم کجاست؟\"", content)
           with open(path, "w", encoding="utf-8") as f:
               f.write(content)
           '
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Install dependencies and set app icon
+        run: |
+          flutter pub get
+          if [ -f "assets/images/logo.png" ]; then
+            dart run flutter_launcher_icons
+          fi
 
       - name: Build APK
         run: flutter build apk --release --no-tree-shake-icons
