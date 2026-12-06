@@ -22,10 +22,10 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.16.5'
+          flutter-version: '3.24.2'
           channel: 'stable'
 
-      - name: Clean and Setup Gradle 7.5
+      - name: Clean and Recreate Android Project
         run: |
           if [ -f "android/app/google-services.json" ]; then
             cp android/app/google-services.json /tmp/google-services.json
@@ -37,38 +37,74 @@ jobs:
             cp /tmp/google-services.json android/app/google-services.json
           fi
 
-          # Force Gradle 7.5 for full compatibility with plugins
-          if [ -f "android/gradle/wrapper/gradle-wrapper.properties" ]; then
-            sed -i 's/distributionUrl=.*$/distributionUrl=https\:\/\/services.gradle.org\/distributions\/gradle-7.5-bin.zip/g' android/gradle/wrapper/gradle-wrapper.properties
-          fi
+      - name: Remove Audio Completely and Clean Dart Safely
+        run: |
+          python3 -c '
+          import os, glob, re
+
+          if os.path.exists("pubspec.yaml"):
+              with open("pubspec.yaml", "r", encoding="utf-8") as f:
+                  lines = f.readlines()
+              new_lines = []
+              skip = False
+              for line in lines:
+                  if re.match(r"^\s*text_to_speech\s*:", line):
+                      skip = True
+                      continue
+                  if skip:
+                      if line.strip() == "" or line.startswith("  ") or line.startswith("\t"):
+                          continue
+                      else:
+                          skip = False
+                  new_lines.append(line)
+              with open("pubspec.yaml", "w", encoding="utf-8") as f:
+                  f.writelines(new_lines)
+
+          if os.path.exists("pubspec.lock"):
+              os.remove("pubspec.lock")
+
+          for filepath in glob.glob("lib/**/*.dart", recursive=True):
+              try:
+                  with open(filepath, "r", encoding="utf-8") as f:
+                      lines = f.readlines()
+                  new_lines = []
+                  for line in lines:
+                      if re.search(r"\b(text_to_speech|FlutterTts|flutterTts|speak|setLanguage)\b", line):
+                          if "import " in line:
+                              new_lines.append("// " + line)
+                          elif line.strip().endswith(";"):
+                              new_lines.append("// " + line)
+                          else:
+                              new_lines.append(line)
+                      else:
+                          new_lines.append(line)
+                  with open(filepath, "w", encoding="utf-8") as f:
+                      f.writelines(new_lines)
+              except Exception:
+                  pass
+          '
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Fix SDK 34 and Kotlin Compatibility (Python)
+      - name: Fix Gradle 8 module Method Globally
         run: |
           python3 -c '
-          import os, re, glob
+          import glob, re
 
-          # 1. Set compileSdk to 34
-          for path in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
-              if os.path.exists(path):
-                  with open(path, "r", encoding="utf-8") as f:
-                      content = f.read()
-                  content = re.sub(r"compileSdkVersion\s+\d+", "compileSdkVersion 34", content)
-                  content = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 34", content)
-                  with open(path, "w", encoding="utf-8") as f:
-                      f.write(content)
+          files = glob.glob("/home/runner/.pub-cache/**/*.gradle", recursive=True) + \
+                  glob.glob("/home/runner/.pub-cache/**/*.kts", recursive=True) + \
+                  glob.glob("android/**/*.gradle", recursive=True) + \
+                  glob.glob("android/**/*.kts", recursive=True)
 
-          # 2. Fix Kotlin version in pub-cache if needed
-          for filepath in glob.glob("/home/runner/.pub-cache/**/*.gradle", recursive=True):
+          for filepath in files:
               try:
                   with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
                       content = f.read()
-                  if "1.3.50" in content:
-                      content = content.replace("1.3.50", "1.8.22")
+                  updated = re.sub(r"\.module\s*\(", ".create(", content)
+                  if updated != content:
                       with open(filepath, "w", encoding="utf-8") as f:
-                          f.write(content)
+                          f.write(updated)
               except Exception:
                   pass
           '
