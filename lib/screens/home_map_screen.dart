@@ -1,281 +1,374 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../models/room_item.dart';
+import 'login_screen.dart';
+
+class HomeItem {
+  final String id;
+  final String name;
+  final String roomId;
+
+  const HomeItem({
+    required this.id,
+    required this.name,
+    required this.roomId,
+  });
+}
+
+class RoomSection {
+  final String id;
+  String title;
+  final bool isEditable;
+  final IconData icon;
+  final Color accentColor;
+
+  RoomSection({
+    required this.id,
+    required this.title,
+    required this.isEditable,
+    required this.icon,
+    required this.accentColor,
+  });
+}
 
 class HomeMapScreen extends StatefulWidget {
-  const HomeMapScreen({super.key});
+  final String? userEmail;
+
+  const HomeMapScreen({
+    super.key,
+    this.userEmail,
+  });
 
   @override
   State<HomeMapScreen> createState() => _HomeMapScreenState();
 }
 
 class _HomeMapScreenState extends State<HomeMapScreen> {
-  final List<RoomZone> _rooms = initialRooms
-      .map(
-        (r) => RoomZone(
-          id: r.id,
-          title: r.title,
-          subtitle: r.subtitle,
-          color: r.color,
-          borderColor: r.borderColor,
-          icon: r.icon,
-          items: List<HomeItem>.from(r.items),
-        ),
-      )
-      .toList();
+  static const Color _burgundy = Color(0xFF6A1B2D);
+  static const Color _navy = Color(0xFF14284B);
+  static const Color _bgSoft = Color(0xFFF6F7FA);
 
-  String? _hoveredRoomId;
-  RoomZone? _selectedRoom;
-  String? _userEmail;
-  String? _userName;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  String _homeTitle = 'خانه من';
+  String? _selectedRoomId;
+
+  late final List<RoomSection> _rooms;
+  final List<HomeItem> _items = [
+    const HomeItem(id: '1', name: 'کنترل تلویزیون', roomId: 'living'),
+    const HomeItem(id: '2', name: 'شارژر گوشی', roomId: 'bedroom'),
+    const HomeItem(id: '3', name: 'کلید یدک', roomId: 'kitchen'),
+    const HomeItem(id: '4', name: 'پاسپورت و مدارک', roomId: 'custom'),
+  ];
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is Map<String, dynamic>) {
-      _userEmail = args['email'] as String?;
-      _userName = args['displayName'] as String?;
+  void initState() {
+    super.initState();
+    _rooms = [
+      RoomSection(
+        id: 'living',
+        title: 'پذیرایی',
+        isEditable: false,
+        icon: Icons.weekend_rounded,
+        accentColor: _burgundy,
+      ),
+      RoomSection(
+        id: 'bedroom',
+        title: 'اتاق خواب‌ها',
+        isEditable: false,
+        icon: Icons.bed_rounded,
+        accentColor: _navy,
+      ),
+      RoomSection(
+        id: 'kitchen',
+        title: 'آشپزخانه',
+        isEditable: false,
+        icon: Icons.kitchen_rounded,
+        accentColor: const Color(0xFF8C2D42),
+      ),
+      RoomSection(
+        id: 'custom',
+        title: 'بخش دلخواه',
+        isEditable: true,
+        icon: Icons.grid_view_rounded,
+        accentColor: const Color(0xFF233D6B),
+      ),
+    ];
+    _selectedRoomId = _rooms.first.id;
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  String _roomTitleById(String roomId) {
+    for (final room in _rooms) {
+      if (room.id == roomId) return room.title;
+    }
+    return 'نامشخص';
+  }
+
+  Future<void> _editHomeName() async {
+    final controller = TextEditingController(text: _homeTitle);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text(
+            'ویرایش نام خانه',
+            style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
+          ),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'نام خانه',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('لغو'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (result != null && result.isNotEmpty) {
+      setState(() {
+        _homeTitle = result;
+      });
     }
   }
 
-  void _openRoomSheet(int roomIndex) {
-    final room = _rooms[roomIndex];
-    setState(() => _selectedRoom = room);
-
-    showModalBottomSheet(
+  Future<void> _editCustomRoomName(RoomSection room) async {
+    final controller = TextEditingController(text: room.title);
+    final result = await showDialog<String>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _RoomItemsModal(
-        room: room,
-        onAddItem: (name, note) {
-          setState(() {
-            room.items.add(
-              HomeItem(
-                id: '${room.id}_${DateTime.now().millisecondsSinceEpoch}',
-                name: name,
-                note: note.isEmpty ? 'ثبت‌شده در ${room.title}' : note,
-                icon: Icons.inventory_2_rounded,
-              ),
-            );
-          });
-        },
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text(
+            'نام‌گذاری بخش چهارم',
+            style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
+          ),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'نام بخش مورد نظر',
+              hintText: 'مثلاً: بالکن، انباری، دفتر کار...',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('لغو'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _burgundy, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
       ),
-    ).whenComplete(() {
-      if (mounted) {
-        setState(() => _selectedRoom = null);
-      }
-    });
+    );
+
+    if (result != null && result.isNotEmpty) {
+      setState(() {
+        room.title = result;
+      });
+    }
   }
 
-  Widget _buildRoomCard(int index) {
-    final room = _rooms[index];
-    final bool isHighlighted =
-        _hoveredRoomId == room.id || _selectedRoom?.id == room.id;
+  Future<void> _addItemDialog() async {
+    final nameController = TextEditingController();
+    String chosenRoomId = _selectedRoomId ?? _rooms.first.id;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hoveredRoomId = room.id),
-      onExit: (_) => setState(() {
-        if (_hoveredRoomId == room.id) _hoveredRoomId = null;
-      }),
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _hoveredRoomId = room.id),
-        onTapUp: (_) {
-          Future.delayed(const Duration(milliseconds: 120), () {
-            if (mounted) setState(() => _hoveredRoomId = null);
-          });
-          _openRoomSheet(index);
-        },
-        onTapCancel: () => setState(() => _hoveredRoomId = null),
-        child: AnimatedScale(
-          scale: isHighlighted ? 1.07 : 1.0,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutBack,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: room.color,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: room.borderColor,
-                width: isHighlighted ? 3.0 : 1.8,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: room.borderColor
-                      .withOpacity(isHighlighted ? 0.30 : 0.14),
-                  blurRadius: isHighlighted ? 18 : 8,
-                  offset: Offset(0, isHighlighted ? 8 : 4),
-                ),
-              ],
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text(
+              'افزودن وسیله جدید',
+              style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.85),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    room.icon,
-                    size: 32,
-                    color: room.borderColor,
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'نام وسیله',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  room.title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF1F2430),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: chosenRoomId,
+                  decoration: const InputDecoration(
+                    labelText: 'بخش / اتاق',
+                    border: OutlineInputBorder(),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${room.items.length} وسیله',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black.withOpacity(0.65),
-                  ),
+                  items: _rooms
+                      .map(
+                        (r) => DropdownMenuItem<String>(
+                          value: r.id,
+                          child: Text(r.title),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setDialogState(() => chosenRoomId = val);
+                    }
+                  },
                 ),
               ],
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('لغو'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+                onPressed: () {
+                  if (nameController.text.trim().isNotEmpty) {
+                    Navigator.pop(context, true);
+                  }
+                },
+                child: const Text('افزودن'),
+              ),
+            ],
           ),
         ),
       ),
     );
+
+    if (created == true) {
+      final cleanName = nameController.text.trim();
+      setState(() {
+        _items.add(
+          HomeItem(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            name: cleanName,
+            roomId: chosenRoomId,
+          ),
+        );
+        _selectedRoomId = chosenRoomId;
+      });
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text(
-            'نقشه خانه من',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          centerTitle: true,
-          actions: [
-            IconButton(
-              tooltip: 'خروج به صفحه ورود',
-              onPressed: () =>
-                  Navigator.pushReplacementNamed(context, '/login'),
-              icon: const Icon(Icons.logout_rounded),
-            ),
-          ],
-        ),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+  void _deleteItem(HomeItem item) {
+    setState(() {
+      _items.removeWhere((element) => element.id == item.id);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('«${item.name}» حذف شد'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
+  void _showAllItemsSheet() {
+    Navigator.pop(context);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: StatefulBuilder(
+          builder: (context, setSheetState) => DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.65,
+            minChildSize: 0.4,
+            maxChildSize: 0.9,
+            builder: (context, scrollController) => Padding(
+              padding: const EdgeInsets.all(16),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (_userEmail != null) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8EAF6),
-                        borderRadius: BorderRadius.circular(14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'لیست کلیه‌ی وسایل',
+                        style: TextStyle(
+                          fontFamily: 'Calibri',
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: _navy,
+                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.verified_user_rounded,
-                              size: 18, color: Color(0xFF3F51B5)),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              '${_userName ?? 'کاربر'}: $_userEmail',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF1E2235),
-                              ),
-                            ),
-                          ),
-                        ],
+                      Text(
+                        '${_items.length} وسیله',
+                        style: const TextStyle(color: Colors.black54),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  const Text(
-                    'روی هر بخش خانه برو یا لمس کن تا لیست وسایلش باز شود',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF5D6577),
-                      fontWeight: FontWeight.w500,
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(32),
-                      border:
-                          Border.all(color: const Color(0xFFE2E6F2), width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
-                          blurRadius: 24,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 10, horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3E0),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.home_rounded,
-                                  color: Color(0xFFEF6C00)),
-                              SizedBox(width: 8),
-                              Text(
-                                'خانه رنگی و تعاملی',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFFBF360C),
+                  const Divider(height: 20),
+                  Expanded(
+                    child: _items.isEmpty
+                        ? const Center(child: Text('هیچ وسیله‌ای ثبت نشده است.'))
+                        : ListView.separated(
+                            controller: scrollController,
+                            itemCount: _items.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final item = _items[index];
+                              return ListTile(
+                                leading: const Icon(Icons.inventory_2_outlined, color: _burgundy),
+                                title: Text(
+                                  item.name,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
                                 ),
-                              ),
-                            ],
+                                subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.delete_outline, color: _burgundy),
+                                  tooltip: 'حذف وسیله',
+                                  onPressed: () {
+                                    _deleteItem(item);
+                                    setSheetState(() {});
+                                  },
+                                ),
+                                onTap: () {
+                                  setState(() => _selectedRoomId = item.roomId);
+                                  Navigator.pop(context);
+                                },
+                              );
+                            },
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _rooms.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 14,
-                            mainAxisSpacing: 14,
-                            childAspectRatio: 0.96,
-                          ),
-                          itemBuilder: (context, index) => _buildRoomCard(index),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               ),
@@ -285,209 +378,319 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
   }
-}
 
-class _RoomItemsModal extends StatefulWidget {
-  final RoomZone room;
-  final void Function(String name, String note) onAddItem;
-
-  const _RoomItemsModal({
-    required this.room,
-    required this.onAddItem,
-  });
-
-  @override
-  State<_RoomItemsModal> createState() => _RoomItemsModalState();
-}
-
-class _RoomItemsModalState extends State<_RoomItemsModal> {
-  final TextEditingController _searchController = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _showAddDialog() {
-    final nameCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: Text('افزودن وسیله به ${widget.room.title}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'نام وسیله',
-                  hintText: 'مثلاً: کلید اتاق',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: noteCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'محل دقیق (اختیاری)',
-                  hintText: 'مثلاً: روی میز یا کشو',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('لغو'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameCtrl.text.trim();
-                if (name.isEmpty) return;
-                widget.onAddItem(name, noteCtrl.text.trim());
-                setState(() {});
-                Navigator.pop(ctx);
-              },
-              child: const Text('ثبت'),
-            ),
-          ],
-        ),
-      ),
-    );
+  List<HomeItem> get _filteredItems {
+    final q = _searchQuery.trim().toLowerCase();
+    return _items.where((item) {
+      final matchesRoom = q.isNotEmpty || _selectedRoomId == null || item.roomId == _selectedRoomId;
+      final matchesQuery = q.isEmpty ||
+          item.name.toLowerCase().contains(q) ||
+          _roomTitleById(item.roomId).toLowerCase().contains(q);
+      return matchesRoom && matchesQuery;
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final filteredItems = widget.room.items.where((item) {
-      final q = _query.trim().toLowerCase();
-      if (q.isEmpty) return true;
-      return item.name.toLowerCase().contains(q) ||
-          item.note.toLowerCase().contains(q);
-    }).toList();
+    final activeEmail = widget.userEmail ?? FirebaseAuth.instance.currentUser?.email ?? 'حساب مهمان';
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.72,
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 5,
-                margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: widget.room.color,
-                  child: Icon(widget.room.icon, color: widget.room.borderColor),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'وسایل ${widget.room.title}',
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        widget.room.subtitle,
-                        style: const TextStyle(
-                            fontSize: 12, color: Colors.black54),
-                      ),
-                    ],
+      child: Scaffold(
+        backgroundColor: _bgSoft,
+        appBar: AppBar(
+          backgroundColor: _navy,
+          foregroundColor: Colors.white,
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  _homeTitle,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Calibri',
+                    fontWeight: FontWeight.bold,
+                    fontSize: 20,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'افزودن وسیله',
-                  onPressed: _showAddDialog,
-                  icon: const Icon(Icons.add_circle_outline_rounded),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _query = value),
-              decoration: InputDecoration(
-                hintText: 'جستجو در وسایل ${widget.room.title}...',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _query.isNotEmpty
-                    ? IconButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                        icon: const Icon(Icons.clear_rounded),
-                      )
-                    : null,
-                filled: true,
-                fillColor: const Color(0xFFF5F7FC),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide.none,
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 20, color: Colors.white),
+                tooltip: 'ویرایش نام خانه',
+                onPressed: _editHomeName,
+              ),
+            ],
+          ),
+        ),
+        drawer: Drawer(
+          backgroundColor: Colors.white,
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
+                color: _navy,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.home_work_rounded, color: Colors.white, size: 36),
+                    const SizedBox(height: 10),
+                    Text(
+                      _homeTitle,
+                      style: const TextStyle(
+                        fontFamily: 'Calibri',
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      activeEmail,
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: filteredItems.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'وسیله‌ای با این نام پیدا نشد',
-                        style: TextStyle(color: Colors.black54),
+              ListTile(
+                leading: const Icon(Icons.list_alt_rounded, color: _navy),
+                title: const Text(
+                  'لیست کلیه وسایل',
+                  style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
+                ),
+                trailing: Text('${_items.length}'),
+                onTap: _showAllItemsSheet,
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.logout_rounded, color: _burgundy),
+                title: const Text(
+                  'خروج از اکانت',
+                  style: TextStyle(
+                    fontFamily: 'Calibri',
+                    fontWeight: FontWeight.bold,
+                    color: _burgundy,
+                  ),
+                ),
+                onTap: _signOut,
+              ),
+              const Spacer(),
+              const Divider(height: 1),
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text(
+                      'mahdis.mohamad83@gmail.com',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Calibri',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _navy,
                       ),
-                    )
-                  : ListView.separated(
-                      itemCount: filteredItems.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final item = filteredItems[index];
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: widget.room.color.withOpacity(0.28),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                                color: widget.room.borderColor.withOpacity(0.35)),
-                          ),
-                          child: ListTile(
-                            leading:
-                                Icon(item.icon, color: widget.room.borderColor),
-                            title: Text(
-                              item.name,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Text(item.note),
-                          ),
-                        );
-                      },
                     ),
-            ),
-          ],
+                    SizedBox(height: 4),
+                    Text(
+                      'تمامی حقوق محفوظ است',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'Calibri',
+                        fontSize: 12,
+                        color: Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        floatingActionButton: FloatingActionButton(
+          backgroundColor: _burgundy,
+          foregroundColor: Colors.white,
+          onPressed: _addItemDialog,
+          child: const Icon(Icons.add),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              TextField(
+                controller: _searchController,
+                onChanged: (val) => setState(() => _searchQuery = val),
+                decoration: InputDecoration(
+                  hintText: 'جستجوی وسیله یا بخش...',
+                  prefixIcon: const Icon(Icons.search, color: _navy),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _rooms.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 1.45,
+                ),
+                itemBuilder: (context, index) {
+                  final room = _rooms[index];
+                  final isSelected = _selectedRoomId == room.id && _searchQuery.isEmpty;
+                  final count = _items.where((i) => i.roomId == room.id).length;
+
+                  return GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _selectedRoomId = room.id;
+                      });
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isSelected ? room.accentColor : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: room.accentColor,
+                          width: isSelected ? 2 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Icon(
+                                room.icon,
+                                color: isSelected ? Colors.white : room.accentColor,
+                                size: 26,
+                              ),
+                              if (room.isEditable)
+                                InkWell(
+                                  onTap: () => _editCustomRoomName(room),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: Icon(
+                                      Icons.edit_rounded,
+                                      size: 18,
+                                      color: isSelected ? Colors.white : room.accentColor,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  room.title,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'Calibri',
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                    color: isSelected ? Colors.white : Colors.black87,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '$count',
+                                style: TextStyle(
+                                  fontFamily: 'Calibri',
+                                  fontWeight: FontWeight.bold,
+                                  color: isSelected ? Colors.white70 : Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _searchQuery.isNotEmpty
+                        ? 'نتایج جستجو'
+                        : 'وسایل ${_selectedRoomId != null ? _roomTitleById(_selectedRoomId!) : 'همه بخش‌ها'}',
+                    style: const TextStyle(
+                      fontFamily: 'Calibri',
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: _navy,
+                    ),
+                  ),
+                  Text(
+                    '${_filteredItems.length} مورد',
+                    style: const TextStyle(color: Colors.black54),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: _filteredItems.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'وسیله‌ای در این بخش پیدا نشد.',
+                          style: TextStyle(color: Colors.black54),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: _filteredItems.length,
+                        itemBuilder: (context, index) {
+                          final item = _filteredItems[index];
+                          return Card(
+                            color: Colors.white,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: ListTile(
+                              leading: const Icon(Icons.place_outlined, color: _burgundy),
+                              title: Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontFamily: 'Calibri',
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.delete_outline, color: _burgundy),
+                                tooltip: 'حذف وسیله',
+                                onPressed: () => _deleteItem(item),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
