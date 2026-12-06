@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -8,14 +9,47 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  final GoogleSignIn _googleSignIn = GoogleSignIn(
+    scopes: ['email', 'profile'],
+  );
+
   bool _isSigningIn = false;
+  String? _errorMessage;
 
   Future<void> _handleGoogleSignIn() async {
-    setState(() => _isSigningIn = true);
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    setState(() => _isSigningIn = false);
-    Navigator.pushReplacementNamed(context, '/home');
+    setState(() {
+      _isSigningIn = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final GoogleSignInAccount? account = await _googleSignIn.signIn();
+      if (!mounted) return;
+
+      if (account == null) {
+        setState(() {
+          _isSigningIn = false;
+          _errorMessage = 'انتخاب حساب گوگل لغو شد.';
+        });
+        return;
+      }
+
+      setState(() => _isSigningIn = false);
+      Navigator.pushReplacementNamed(
+        context,
+        '/home',
+        arguments: {
+          'email': account.email,
+          'displayName': account.displayName ?? 'کاربر گوگل',
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSigningIn = false;
+        _errorMessage = 'خطا در اتصال به حساب گوگل: $e';
+      });
+    }
   }
 
   @override
@@ -29,7 +63,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // گزینه ورود با گوگل در بالای صفحه
+                // گزینه ورود با حساب گوگل در بالای صفحه
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -64,7 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           )
                         : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFFEA4335)),
                     label: Text(
-                      _isSigningIn ? 'در حال ورود با گوگل...' : 'ورود با حساب گوگل',
+                      _isSigningIn ? 'در حال باز کردن حساب‌های گوگل...' : 'ورود با حساب گوگل',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -73,9 +107,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
 
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                  ),
+                ],
+
                 const Spacer(),
 
-                // بخش معرفی بامزه در مرکز صفحه
                 Center(
                   child: Column(
                     children: [
@@ -104,7 +146,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'هر بخش خانه را لمس کن و سریع وسایلت را پیدا کن',
+                        'با حساب گوگل وارد شو و به نقشه وسایل خانه دسترسی داشته باش',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 14,
@@ -119,7 +161,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 TextButton(
                   onPressed: () => Navigator.pushReplacementNamed(context, '/home'),
-                  child: const Text('ادامه بدون ورود حساب'),
+                  child: const Text('ورود مهمان (بدون ایمیل)'),
                 ),
               ],
             ),
