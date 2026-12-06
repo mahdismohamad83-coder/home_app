@@ -15,6 +15,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isSigningIn = false;
   String? _errorMessage;
+  String? _connectedEmail;
 
   Future<void> _handleGoogleSignIn() async {
     setState(() {
@@ -29,12 +30,19 @@ class _LoginScreenState extends State<LoginScreen> {
       if (account == null) {
         setState(() {
           _isSigningIn = false;
-          _errorMessage = 'انتخاب حساب گوگل لغو شد.';
+          _errorMessage = 'هیچ حساب گوگلی انتخاب نشد.';
         });
         return;
       }
 
-      setState(() => _isSigningIn = false);
+      setState(() {
+        _isSigningIn = false;
+        _connectedEmail = account.email;
+      });
+
+      await Future.delayed(const Duration(milliseconds: 350));
+      if (!mounted) return;
+
       Navigator.pushReplacementNamed(
         context,
         '/home',
@@ -47,7 +55,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _isSigningIn = false;
-        _errorMessage = 'خطا در اتصال به حساب گوگل: $e';
+        _errorMessage =
+            'اتصال گوگل در این بیلد کامل نیست ($e). SHA-1 را در Firebase ثبت کن.';
       });
     }
   }
@@ -63,7 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // گزینه ورود با حساب گوگل در بالای صفحه
+                // دکمه ورود با حساب گوگل در بالای صفحه
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -84,7 +93,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       backgroundColor: Colors.white,
                       foregroundColor: const Color(0xFF1E2235),
                       elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 14, horizontal: 16),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                         side: const BorderSide(color: Color(0xFFD6DBE8)),
@@ -96,9 +106,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.g_mobiledata_rounded, size: 28, color: Color(0xFFEA4335)),
+                        : const Icon(Icons.g_mobiledata_rounded,
+                            size: 28, color: Color(0xFFEA4335)),
                     label: Text(
-                      _isSigningIn ? 'در حال باز کردن حساب‌های گوگل...' : 'ورود با حساب گوگل',
+                      _isSigningIn
+                          ? 'در حال باز کردن حساب‌های گوگل...'
+                          : 'ورود با حساب گوگل',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -107,12 +120,42 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
 
+                if (_connectedEmail != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F5E9),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'متصل شد به: $_connectedEmail',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF1B5E20),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+
                 if (_errorMessage != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    _errorMessage!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFEBEE),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      _errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFFB71C1C),
+                        fontSize: 12.5,
+                      ),
+                    ),
                   ),
                 ],
 
@@ -127,7 +170,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: BoxDecoration(
                           color: const Color(0xFFFFE0B2),
                           borderRadius: BorderRadius.circular(32),
-                          border: Border.all(color: const Color(0xFFF57C00), width: 2.5),
+                          border: Border.all(
+                              color: const Color(0xFFF57C00), width: 2.5),
                         ),
                         child: const Icon(
                           Icons.cottage_rounded,
@@ -160,8 +204,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Spacer(),
 
                 TextButton(
-                  onPressed: () => Navigator.pushReplacementNamed(context, '/home'),
-                  child: const Text('ورود مهمان (بدون ایمیل)'),
+                  onPressed: () =>
+                      Navigator.pushReplacementNamed(context, '/home'),
+                  child: const Text('ورود مهمان'),
                 ),
               ],
             ),
