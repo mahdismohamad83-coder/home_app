@@ -30,6 +30,16 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Save google-services.json, recreate android with matching package name, and set app name
         run: |
           if [ -f "android/app/google-services.json" ]; then
@@ -50,7 +60,7 @@ jobs:
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r", encoding="utf-8") as f:
               manifest = f.read()
-          manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"وسایلم کجاست؟\"", manifest)
+          manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"خانه من\"", manifest)
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(manifest)
 
