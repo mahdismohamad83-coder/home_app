@@ -15,7 +15,7 @@ dependencies:
   firebase_auth: ^4.15.3
   google_sign_in: ^6.1.6
   cloud_firestore: ^4.13.6
-  
+
   image_picker: ^1.0.4
 
   cupertino_icons: ^1.0.6
