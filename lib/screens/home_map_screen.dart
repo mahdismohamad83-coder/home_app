@@ -21,8 +21,9 @@ class HomeItem {
         'createdAt': FieldValue.serverTimestamp(),
       };
 
-  factory HomeItem.fromDoc(DocumentSnapshot> doc) {
-    final data = doc.data() ?? {};
+  factory HomeItem.fromDoc(DocumentSnapshot doc) {
+    final raw = doc.data();
+    final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
     return HomeItem(
       id: doc.id,
       name: (data['name'] ?? '').toString(),
@@ -74,8 +75,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
   late final List<RoomSection> _rooms;
   List<HomeItem> _items = [];
 
-  StreamSubscription<DocumentSnapshot>>? _metaSub;
-  StreamSubscription<QuerySnapshot>>? _itemsSub;
+  StreamSubscription? _metaSub;
+  StreamSubscription? _itemsSub;
 
   String get _uid {
     final user = FirebaseAuth.instance.currentUser;
@@ -86,10 +87,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     return 'local_$emailKey';
   }
 
-  DocumentReference> get _homeDoc =>
+  DocumentReference get _homeDoc =>
       FirebaseFirestore.instance.collection('users').doc(_uid);
 
-  CollectionReference> get _itemsCol => _homeDoc.collection('items');
+  CollectionReference get _itemsCol => _homeDoc.collection('items');
 
   @override
   void initState() {
@@ -157,7 +158,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
       _metaSub = _homeDoc.snapshots().listen((docSnap) {
         if (!mounted || !docSnap.exists) return;
-        final data = docSnap.data() ?? {};
+        final raw = docSnap.data();
+        final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
         final newHomeTitle = (data['homeTitle'] ?? 'خانه من').toString();
         final newCustomTitle = (data['customRoomTitle'] ?? 'بخش دلخواه').toString();
         setState(() {
