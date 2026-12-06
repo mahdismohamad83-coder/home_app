@@ -143,7 +143,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (result != null && result.isNotEmpty) {
+    if (result != null && result.isNotEmpty && mounted) {
       setState(() {
         _homeTitle = result;
       });
@@ -185,7 +185,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (result != null && result.isNotEmpty) {
+    if (result != null && result.isNotEmpty && mounted) {
       setState(() {
         room.title = result;
       });
@@ -260,7 +260,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (created == true) {
+    if (created == true && mounted) {
       final cleanName = nameController.text.trim();
       setState(() {
         _items.add(
@@ -392,7 +392,13 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeEmail = widget.userEmail ?? FirebaseAuth.instance.currentUser?.email ?? 'حساب مهمان';
+    String activeEmail = widget.userEmail ?? 'حساب مهمان';
+    try {
+      final currentEmail = FirebaseAuth.instance.currentUser?.email;
+      if (currentEmail != null && currentEmail.isNotEmpty) {
+        activeEmail = currentEmail;
+      }
+    } catch (_) {}
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -513,9 +519,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
           onPressed: _addItemDialog,
           child: const Icon(Icons.add),
         ),
-        body: Padding(
-          padding: const EdgeInsets.all(14),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 84),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TextField(
                 controller: _searchController,
@@ -651,44 +658,48 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              Expanded(
-                child: _filteredItems.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'وسیله‌ای در این بخش پیدا نشد.',
-                          style: TextStyle(color: Colors.black54),
-                        ),
-                      )
-                    : ListView.builder(
-                        itemCount: _filteredItems.length,
-                        itemBuilder: (context, index) {
-                          final item = _filteredItems[index];
-                          return Card(
-                            color: Colors.white,
-                            margin: const EdgeInsets.only(bottom: 8),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: ListTile(
-                              leading: const Icon(Icons.place_outlined, color: _burgundy),
-                              title: Text(
-                                item.name,
-                                style: const TextStyle(
-                                  fontFamily: 'Calibri',
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline, color: _burgundy),
-                                tooltip: 'حذف وسیله',
-                                onPressed: () => _deleteItem(item),
-                              ),
-                            ),
-                          );
-                        },
+              if (_filteredItems.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: Center(
+                    child: Text(
+                      'وسیله‌ای در این بخش پیدا نشد.',
+                      style: TextStyle(color: Colors.black54),
+                    ),
+                  ),
+                )
+              else
+                ListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _filteredItems.length,
+                  itemBuilder: (context, index) {
+                    final item = _filteredItems[index];
+                    return Card(
+                      color: Colors.white,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-              ),
+                      child: ListTile(
+                        leading: const Icon(Icons.place_outlined, color: _burgundy),
+                        title: Text(
+                          item.name,
+                          style: const TextStyle(
+                            fontFamily: 'Calibri',
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, color: _burgundy),
+                          tooltip: 'حذف وسیله',
+                          onPressed: () => _deleteItem(item),
+                        ),
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         ),
