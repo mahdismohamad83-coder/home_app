@@ -50,7 +50,7 @@ jobs:
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r", encoding="utf-8") as f:
               manifest = f.read()
-          manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"خانه من\"", manifest)
+          manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"وسایلم کجاست؟\"", manifest)
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(manifest)
 
@@ -70,15 +70,17 @@ jobs:
             dart run flutter_launcher_icons
           fi
 
+      - name: Build APK
+        run: flutter build apk --release --no-tree-shake-icons
+
       - name: Print signing SHA-1
         run: |
           KEYSTORE="$HOME/.android/debug.keystore"
           if [ -f "$KEYSTORE" ]; then
             keytool -list -v -keystore "$KEYSTORE" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA-1:" || true
+          else
+            echo "Debug keystore not found"
           fi
-
-      - name: Build APK
-        run: flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
