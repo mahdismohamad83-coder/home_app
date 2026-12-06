@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'login_screen.dart';
@@ -12,6 +14,21 @@ class HomeItem {
     required this.name,
     required this.roomId,
   });
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'roomId': roomId,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+
+  factory HomeItem.fromDoc(DocumentSnapshot> doc) {
+    final data = doc.data() ?? {};
+    return HomeItem(
+      id: doc.id,
+      name: (data['name'] ?? '').toString(),
+      roomId: (data['roomId'] ?? 'living').toString(),
+    );
+  }
 }
 
 class RoomSection {
@@ -50,15 +67,29 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _homeTitle = 'خانه من';
-  String? _selectedRoomId;
+  String _customRoomTitle = 'بخش دلخواه';
+  String? _selectedRoomId = 'living';
+  bool _isLoading = true;
 
   late final List<RoomSection> _rooms;
-  final List<HomeItem> _items = [
-    const HomeItem(id: '1', name: 'کنترل تلویزیون', roomId: 'living'),
-    const HomeItem(id: '2', name: 'شارژر گوشی', roomId: 'bedroom'),
-    const HomeItem(id: '3', name: 'کلید یدک', roomId: 'kitchen'),
-    const HomeItem(id: '4', name: 'پاسپورت و مدارک', roomId: 'custom'),
-  ];
+  List<HomeItem> _items = [];
+
+  StreamSubscription<DocumentSnapshot>>? _metaSub;
+  StreamSubscription<QuerySnapshot>>? _itemsSub;
+
+  String get _uid {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null && user.uid.isNotEmpty) {
+      return user.uid;
+    }
+    final emailKey = (widget.userEmail ?? 'guest').replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return 'local_$emailKey';
+  }
+
+  DocumentReference> get _homeDoc =>
+      FirebaseFirestore.instance.collection('users').doc(_uid);
+
+  CollectionReference> get _itemsCol => _homeDoc.collection('items');
 
   @override
   void initState() {
@@ -87,17 +118,81 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
       RoomSection(
         id: 'custom',
-        title: 'بخش دلخواه',
+        title: _customRoomTitle,
         isEditable: true,
         icon: Icons.grid_view_rounded,
         accentColor: const Color(0xFF233D6B),
       ),
     ];
-    _selectedRoomId = _rooms.first.id;
+    _startCloudSync();
+  }
+
+  Future<void> _startCloudSync() async {
+    try {
+      final snap = await _homeDoc.get();
+      if (!snap.exists) {
+        await _homeDoc.set({
+          'homeTitle': 'خانه من',
+          'customRoomTitle': 'بخش دلخواه',
+          'email': widget.userEmail ?? FirebaseAuth.instance.currentUser?.email ?? 'guest',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+        final existingItems = await _itemsCol.limit(1).get();
+        if (existingItems.docs.isEmpty) {
+          final defaults = [
+            {'name': 'کنترل تلویزیون', 'roomId': 'living'},
+            {'name': 'شارژر گوشی', 'roomId': 'bedroom'},
+            {'name': 'کلید یدک', 'roomId': 'kitchen'},
+            {'name': 'پاسپورت و مدارک', 'roomId': 'custom'},
+          ];
+          for (final item in defaults) {
+            await _itemsCol.add({
+              ...item,
+              'createdAt': FieldValue.serverTimestamp(),
+            });
+          }
+        }
+      }
+
+      _metaSub = _homeDoc.snapshots().listen((docSnap) {
+        if (!mounted || !docSnap.exists) return;
+        final data = docSnap.data() ?? {};
+        final newHomeTitle = (data['homeTitle'] ?? 'خانه من').toString();
+        final newCustomTitle = (data['customRoomTitle'] ?? 'بخش دلخواه').toString();
+        setState(() {
+          _homeTitle = newHomeTitle.isEmpty ? 'خانه من' : newHomeTitle;
+          _customRoomTitle = newCustomTitle.isEmpty ? 'بخش دلخواه' : newCustomTitle;
+          _rooms[3].title = _customRoomTitle;
+          _isLoading = false;
+        });
+      }, onError: (_) {
+        if (mounted) setState(() => _isLoading = false);
+      });
+
+      _itemsSub = _itemsCol.orderBy('createdAt', descending: false).snapshots().listen(
+        (querySnap) {
+          if (!mounted) return;
+          setState(() {
+            _items = querySnap.docs.map((d) => HomeItem.fromDoc(d)).toList();
+            _isLoading = false;
+          });
+        },
+        onError: (_) {
+          if (mounted) setState(() => _isLoading = false);
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   @override
   void dispose() {
+    _metaSub?.cancel();
+    _itemsSub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -143,10 +238,20 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (result != null && result.isNotEmpty && mounted) {
-      setState(() {
-        _homeTitle = result;
-      });
+    if (result != null && result.isNotEmpty) {
+      setState(() => _homeTitle = result);
+      try {
+        await _homeDoc.set({
+          'homeTitle': result,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('خطا در ذخیره نام خانه: $e')),
+          );
+        }
+      }
     }
   }
 
@@ -185,10 +290,23 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (result != null && result.isNotEmpty && mounted) {
+    if (result != null && result.isNotEmpty) {
       setState(() {
         room.title = result;
+        _customRoomTitle = result;
       });
+      try {
+        await _homeDoc.set({
+          'customRoomTitle': result,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('خطا در ذخیره نام بخش: $e')),
+          );
+        }
+      }
     }
   }
 
@@ -260,31 +378,46 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (created == true && mounted) {
+    if (created == true) {
       final cleanName = nameController.text.trim();
-      setState(() {
-        _items.add(
-          HomeItem(
-            id: DateTime.now().microsecondsSinceEpoch.toString(),
-            name: cleanName,
-            roomId: chosenRoomId,
-          ),
-        );
-        _selectedRoomId = chosenRoomId;
-      });
+      setState(() => _selectedRoomId = chosenRoomId);
+      try {
+        await _itemsCol.add({
+          'name': cleanName,
+          'roomId': chosenRoomId,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('خطا در ذخیره وسیله: $e')),
+          );
+        }
+      }
     }
   }
 
-  void _deleteItem(HomeItem item) {
+  Future<void> _deleteItem(HomeItem item) async {
     setState(() {
       _items.removeWhere((element) => element.id == item.id);
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('«${item.name}» حذف شد'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    try {
+      await _itemsCol.doc(item.id).delete();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('«${item.name}» حذف شد'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطا در حذف وسیله: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _signOut() async {
@@ -357,8 +490,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                                 trailing: IconButton(
                                   icon: const Icon(Icons.delete_outline, color: _burgundy),
                                   tooltip: 'حذف وسیله',
-                                  onPressed: () {
-                                    _deleteItem(item);
+                                  onPressed: () async {
+                                    await _deleteItem(item);
                                     setSheetState(() {});
                                   },
                                 ),
@@ -519,190 +652,192 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
           onPressed: _addItemDialog,
           child: const Icon(Icons.add),
         ),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 84),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _searchController,
-                onChanged: (val) => setState(() => _searchQuery = val),
-                decoration: InputDecoration(
-                  hintText: 'جستجوی وسیله یا بخش...',
-                  prefixIcon: const Icon(Icons.search, color: _navy),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _rooms.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                  childAspectRatio: 1.45,
-                ),
-                itemBuilder: (context, index) {
-                  final room = _rooms[index];
-                  final isSelected = _selectedRoomId == room.id && _searchQuery.isEmpty;
-                  final count = _items.where((i) => i.roomId == room.id).length;
-
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedRoomId = room.id;
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: isSelected ? room.accentColor : Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: room.accentColor,
-                          width: isSelected ? 2 : 1,
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 84),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی وسیله یا بخش...',
+                        prefixIcon: const Icon(Icons.search, color: _navy),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Icon(
-                                room.icon,
-                                color: isSelected ? Colors.white : room.accentColor,
-                                size: 26,
+                    ),
+                    const SizedBox(height: 14),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _rooms.length,
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: 1.45,
+                      ),
+                      itemBuilder: (context, index) {
+                        final room = _rooms[index];
+                        final isSelected = _selectedRoomId == room.id && _searchQuery.isEmpty;
+                        final count = _items.where((i) => i.roomId == room.id).length;
+
+                        return GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _selectedRoomId = room.id;
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: isSelected ? room.accentColor : Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: room.accentColor,
+                                width: isSelected ? 2 : 1,
                               ),
-                              if (room.isEditable)
-                                InkWell(
-                                  onTap: () => _editCustomRoomName(room),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Icon(
-                                      Icons.edit_rounded,
-                                      size: 18,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Icon(
+                                      room.icon,
                                       color: isSelected ? Colors.white : room.accentColor,
+                                      size: 26,
                                     ),
-                                  ),
+                                    if (room.isEditable)
+                                      InkWell(
+                                        onTap: () => _editCustomRoomName(room),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
+                                          child: Icon(
+                                            Icons.edit_rounded,
+                                            size: 18,
+                                            color: isSelected ? Colors.white : room.accentColor,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                            ],
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        room.title,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'Calibri',
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                          color: isSelected ? Colors.white : Colors.black87,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '$count',
+                                      style: TextStyle(
+                                        fontFamily: 'Calibri',
+                                        fontWeight: FontWeight.bold,
+                                        color: isSelected ? Colors.white70 : Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  room.title,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontFamily: 'Calibri',
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
-                                    color: isSelected ? Colors.white : Colors.black87,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '$count',
-                                style: TextStyle(
-                                  fontFamily: 'Calibri',
-                                  fontWeight: FontWeight.bold,
-                                  color: isSelected ? Colors.white70 : Colors.black54,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _searchQuery.isNotEmpty
-                        ? 'نتایج جستجو'
-                        : 'وسایل ${_selectedRoomId != null ? _roomTitleById(_selectedRoomId!) : 'همه بخش‌ها'}',
-                    style: const TextStyle(
-                      fontFamily: 'Calibri',
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: _navy,
-                    ),
-                  ),
-                  Text(
-                    '${_filteredItems.length} مورد',
-                    style: const TextStyle(color: Colors.black54),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (_filteredItems.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 28),
-                  child: Center(
-                    child: Text(
-                      'وسیله‌ای در این بخش پیدا نشد.',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  ),
-                )
-              else
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _filteredItems.length,
-                  itemBuilder: (context, index) {
-                    final item = _filteredItems[index];
-                    return Card(
-                      color: Colors.white,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: ListTile(
-                        leading: const Icon(Icons.place_outlined, color: _burgundy),
-                        title: Text(
-                          item.name,
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _searchQuery.isNotEmpty
+                              ? 'نتایج جستجو'
+                              : 'وسایل ${_selectedRoomId != null ? _roomTitleById(_selectedRoomId!) : 'همه بخش‌ها'}',
                           style: const TextStyle(
                             fontFamily: 'Calibri',
+                            fontSize: 17,
                             fontWeight: FontWeight.bold,
+                            color: _navy,
                           ),
                         ),
-                        subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, color: _burgundy),
-                          tooltip: 'حذف وسیله',
-                          onPressed: () => _deleteItem(item),
+                        Text(
+                          '${_filteredItems.length} مورد',
+                          style: const TextStyle(color: Colors.black54),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (_filteredItems.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: Text(
+                            'وسیله‌ای در این بخش پیدا نشد.',
+                            style: TextStyle(color: Colors.black54),
+                          ),
+                        ),
+                      )
+                    else
+                      ListView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _filteredItems.length,
+                        itemBuilder: (context, index) {
+                          final item = _filteredItems[index];
+                          return Card(
+                            color: Colors.white,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: ListTile(
+                              leading: const Icon(Icons.place_outlined, color: _burgundy),
+                              title: Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontFamily: 'Calibri',
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.delete_outline, color: _burgundy),
+                                tooltip: 'حذف وسیله',
+                                onPressed: () => _deleteItem(item),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
+                  ],
                 ),
-            ],
-          ),
-        ),
+              ),
       ),
     );
   }
