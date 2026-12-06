@@ -9,22 +9,58 @@ class HomeMapScreen extends StatefulWidget {
 }
 
 class _HomeMapScreenState extends State<HomeMapScreen> {
-  final List<RoomZone> _rooms = initialRooms;
+  final List<RoomZone> _rooms = initialRooms
+      .map(
+        (r) => RoomZone(
+          id: r.id,
+          title: r.title,
+          subtitle: r.subtitle,
+          color: r.color,
+          borderColor: r.borderColor,
+          icon: r.icon,
+          items: List<HomeItem>.from(r.items),
+        ),
+      )
+      .toList();
+
   String? _hoveredRoomId;
   RoomZone? _selectedRoom;
-  String _searchQuery = '';
+  String? _userEmail;
+  String? _userName;
 
-  void _openRoomSheet(RoomZone room) {
-    setState(() {
-      _selectedRoom = room;
-      _searchQuery = '';
-    });
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is Map<String, dynamic>) {
+      _userEmail = args['email'] as String?;
+      _userName = args['displayName'] as String?;
+    }
+  }
+
+  void _openRoomSheet(int roomIndex) {
+    final room = _rooms[roomIndex];
+    setState(() => _selectedRoom = room);
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => _RoomItemsModal(room: room),
+      builder: (context) => _RoomItemsModal(
+        room: room,
+        onAddItem: (name, note) {
+          setState(() {
+            room.items.add(
+              HomeItem(
+                id: '${room.id}_${DateTime.now().millisecondsSinceEpoch}',
+                name: name,
+                note: note.isEmpty ? 'ثبت‌شده در ${room.title}' : note,
+                icon: Icons.inventory_2_rounded,
+              ),
+            );
+          });
+        },
+      ),
     ).whenComplete(() {
       if (mounted) {
         setState(() => _selectedRoom = null);
@@ -32,8 +68,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     });
   }
 
-  Widget _buildRoomCard(RoomZone room) {
-    final bool isHighlighted = _hoveredRoomId == room.id || _selectedRoom?.id == room.id;
+  Widget _buildRoomCard(int index) {
+    final room = _rooms[index];
+    final bool isHighlighted =
+        _hoveredRoomId == room.id || _selectedRoom?.id == room.id;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -47,7 +85,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
           Future.delayed(const Duration(milliseconds: 120), () {
             if (mounted) setState(() => _hoveredRoomId = null);
           });
-          _openRoomSheet(room);
+          _openRoomSheet(index);
         },
         onTapCancel: () => setState(() => _hoveredRoomId = null),
         child: AnimatedScale(
@@ -66,7 +104,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: room.borderColor.withOpacity(isHighlighted ? 0.30 : 0.14),
+                  color: room.borderColor
+                      .withOpacity(isHighlighted ? 0.30 : 0.14),
                   blurRadius: isHighlighted ? 18 : 8,
                   offset: Offset(0, isHighlighted ? 8 : 4),
                 ),
@@ -128,7 +167,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
           actions: [
             IconButton(
               tooltip: 'خروج به صفحه ورود',
-              onPressed: () => Navigator.pushReplacementNamed(context, '/login'),
+              onPressed: () =>
+                  Navigator.pushReplacementNamed(context, '/login'),
               icon: const Icon(Icons.logout_rounded),
             ),
           ],
@@ -141,8 +181,38 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (_userEmail != null) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8EAF6),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.verified_user_rounded,
+                              size: 18, color: Color(0xFF3F51B5)),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '${_userName ?? 'کاربر'}: $_userEmail',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF1E2235),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   const Text(
-                    'روی هر بخش خانه برو یا بزن تا وسایلش باز شود',
+                    'روی هر بخش خانه برو یا لمس کن تا لیست وسایلش باز شود',
                     style: TextStyle(
                       fontSize: 14,
                       color: Color(0xFF5D6577),
@@ -150,14 +220,13 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
-                  // قاب بامزه و رنگی خانه در وسط صفحه
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(32),
-                      border: Border.all(color: const Color(0xFFE2E6F2), width: 2),
+                      border:
+                          Border.all(color: const Color(0xFFE2E6F2), width: 2),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withOpacity(0.05),
@@ -168,9 +237,9 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                     ),
                     child: Column(
                       children: [
-                        // سقف کیوت خانه
                         Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 10, horizontal: 16),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFFF3E0),
                             borderRadius: BorderRadius.circular(18),
@@ -178,7 +247,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                           child: const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.home_rounded, color: Color(0xFFEF6C00)),
+                              Icon(Icons.home_rounded,
+                                  color: Color(0xFFEF6C00)),
                               SizedBox(width: 8),
                               Text(
                                 'خانه رنگی و تعاملی',
@@ -191,19 +261,18 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-
-                        // بخش‌های خانه
                         GridView.builder(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: _rooms.length,
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
                             crossAxisSpacing: 14,
                             mainAxisSpacing: 14,
                             childAspectRatio: 0.96,
                           ),
-                          itemBuilder: (context, index) => _buildRoomCard(_rooms[index]),
+                          itemBuilder: (context, index) => _buildRoomCard(index),
                         ),
                       ],
                     ),
@@ -220,8 +289,12 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
 class _RoomItemsModal extends StatefulWidget {
   final RoomZone room;
+  final void Function(String name, String note) onAddItem;
 
-  const _RoomItemsModal({required this.room});
+  const _RoomItemsModal({
+    required this.room,
+    required this.onAddItem,
+  });
 
   @override
   State<_RoomItemsModal> createState() => _RoomItemsModalState();
@@ -237,12 +310,64 @@ class _RoomItemsModalState extends State<_RoomItemsModal> {
     super.dispose();
   }
 
+  void _showAddDialog() {
+    final nameCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('افزودن وسیله به ${widget.room.title}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'نام وسیله',
+                  hintText: 'مثلاً: کلید اتاق',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'محل دقیق (اختیاری)',
+                  hintText: 'مثلاً: روی میز یا کشو',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('لغو'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                widget.onAddItem(name, noteCtrl.text.trim());
+                setState(() {});
+                Navigator.pop(ctx);
+              },
+              child: const Text('ثبت'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filteredItems = widget.room.items.where((item) {
       final q = _query.trim().toLowerCase();
       if (q.isEmpty) return true;
-      return item.name.toLowerCase().contains(q) || item.note.toLowerCase().contains(q);
+      return item.name.toLowerCase().contains(q) ||
+          item.note.toLowerCase().contains(q);
     }).toList();
 
     return Directionality(
@@ -281,14 +406,21 @@ class _RoomItemsModalState extends State<_RoomItemsModal> {
                     children: [
                       Text(
                         'وسایل ${widget.room.title}',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       Text(
                         widget.room.subtitle,
-                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.black54),
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'افزودن وسیله',
+                  onPressed: _showAddDialog,
+                  icon: const Icon(Icons.add_circle_outline_rounded),
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
@@ -297,8 +429,6 @@ class _RoomItemsModalState extends State<_RoomItemsModal> {
               ],
             ),
             const SizedBox(height: 14),
-
-            // باکس جستجو داخل لیست وسایل بخش
             TextField(
               controller: _searchController,
               onChanged: (value) => setState(() => _query = value),
@@ -323,7 +453,6 @@ class _RoomItemsModalState extends State<_RoomItemsModal> {
               ),
             ),
             const SizedBox(height: 14),
-
             Expanded(
               child: filteredItems.isEmpty
                   ? const Center(
@@ -341,13 +470,16 @@ class _RoomItemsModalState extends State<_RoomItemsModal> {
                           decoration: BoxDecoration(
                             color: widget.room.color.withOpacity(0.28),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: widget.room.borderColor.withOpacity(0.35)),
+                            border: Border.all(
+                                color: widget.room.borderColor.withOpacity(0.35)),
                           ),
                           child: ListTile(
-                            leading: Icon(item.icon, color: widget.room.borderColor),
+                            leading:
+                                Icon(item.icon, color: widget.room.borderColor),
                             title: Text(
                               item.name,
-                              style: const TextStyle(fontWeight: FontWeight.bold),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
                             ),
                             subtitle: Text(item.note),
                           ),
