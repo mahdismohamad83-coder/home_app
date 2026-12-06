@@ -25,89 +25,14 @@ jobs:
           flutter-version: '3.24.2'
           channel: 'stable'
 
-      - name: Clean and Recreate Android Project
+      - name: Ensure Android Project Exists
         run: |
-          if [ -f "android/app/google-services.json" ]; then
-            cp android/app/google-services.json /tmp/google-services.json
+          if [ ! -d "android" ]; then
+            flutter create . --platforms=android --org com.example
           fi
-          rm -rf android
-          flutter create . --platforms=android --org com.example
-          mkdir -p android/app
-          if [ -f "/tmp/google-services.json" ]; then
-            cp /tmp/google-services.json android/app/google-services.json
-          fi
-
-      - name: Remove Audio Completely and Clean Dart Safely
-        run: |
-          python3 -c '
-          import os, glob, re
-
-          if os.path.exists("pubspec.yaml"):
-              with open("pubspec.yaml", "r", encoding="utf-8") as f:
-                  lines = f.readlines()
-              new_lines = []
-              skip = False
-              for line in lines:
-                  if re.match(r"^\s*text_to_speech\s*:", line):
-                      skip = True
-                      continue
-                  if skip:
-                      if line.strip() == "" or line.startswith("  ") or line.startswith("\t"):
-                          continue
-                      else:
-                          skip = False
-                  new_lines.append(line)
-              with open("pubspec.yaml", "w", encoding="utf-8") as f:
-                  f.writelines(new_lines)
-
-          if os.path.exists("pubspec.lock"):
-              os.remove("pubspec.lock")
-
-          for filepath in glob.glob("lib/**/*.dart", recursive=True):
-              try:
-                  with open(filepath, "r", encoding="utf-8") as f:
-                      lines = f.readlines()
-                  new_lines = []
-                  for line in lines:
-                      if re.search(r"\b(text_to_speech|FlutterTts|flutterTts|speak|setLanguage)\b", line):
-                          if "import " in line:
-                              new_lines.append("// " + line)
-                          elif line.strip().endswith(";"):
-                              new_lines.append("// " + line)
-                          else:
-                              new_lines.append(line)
-                      else:
-                          new_lines.append(line)
-                  with open(filepath, "w", encoding="utf-8") as f:
-                      f.writelines(new_lines)
-              except Exception:
-                  pass
-          '
 
       - name: Install dependencies
         run: flutter pub get
-
-      - name: Fix Gradle 8 module Method Globally
-        run: |
-          python3 -c '
-          import glob, re
-
-          files = glob.glob("/home/runner/.pub-cache/**/*.gradle", recursive=True) + \
-                  glob.glob("/home/runner/.pub-cache/**/*.kts", recursive=True) + \
-                  glob.glob("android/**/*.gradle", recursive=True) + \
-                  glob.glob("android/**/*.kts", recursive=True)
-
-          for filepath in files:
-              try:
-                  with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-                      content = f.read()
-                  updated = re.sub(r"\.module\s*\(", ".create(", content)
-                  if updated != content:
-                      with open(filepath, "w", encoding="utf-8") as f:
-                          f.write(updated)
-              except Exception:
-                  pass
-          '
 
       - name: Build APK
         run: flutter build apk --release --no-tree-shake-icons
