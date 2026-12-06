@@ -30,25 +30,37 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Save google-services.json and recreate android
+      - name: Save google-services.json, recreate android with matching package name, and set app name
         run: |
           if [ -f "android/app/google-services.json" ]; then
             cp android/app/google-services.json /tmp/google-services.json
           fi
+
           rm -rf android
-          flutter create . --platforms=android --org com.example.homefinder
+          flutter create . --platforms=android --org com.example --project-name home_app
+
           mkdir -p android/app
           if [ -f "/tmp/google-services.json" ]; then
             cp /tmp/google-services.json android/app/google-services.json
           fi
+
           python3 -c '
-          import re
-          path = "android/app/src/main/AndroidManifest.xml"
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
-          content = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"وسایم کجاست؟\"", content)
-          with open(path, "w", encoding="utf-8") as f:
-              f.write(content)
+          import glob, re
+
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest = f.read()
+          manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"وسایلم کجاست؟\"", manifest)
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(manifest)
+
+          for gradle_path in glob.glob("android/app/build.gradle*"):
+              with open(gradle_path, "r", encoding="utf-8") as f:
+                  gradle = f.read()
+              gradle = re.sub(r"namespace\s*=?\s*[\"'\''][^\"'\'']*[\"'\'']", "namespace = \"com.example.home_app\"", gradle)
+              gradle = re.sub(r"applicationId\s*=?\s*[\"'\''][^\"'\'']*[\"'\'']", "applicationId = \"com.example.home_app\"", gradle)
+              with open(gradle_path, "w", encoding="utf-8") as f:
+                  f.write(gradle)
           '
 
       - name: Install dependencies and set app icon
