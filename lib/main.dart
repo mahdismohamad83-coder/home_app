@@ -4,103 +4,54 @@ import 'package:flutter/material.dart';
 import 'screens/home_map_screen.dart';
 import 'screens/login_screen.dart';
 
+const FirebaseOptions kAndroidFirebaseOptions = FirebaseOptions(
+  apiKey: 'AIzaSyBM5AOBjuCPphWnCEtIlssWE2lyBVHnE5k',
+  appId: '1:274305667403:android:b4b11f737cd4b7cb20113e',
+  messagingSenderId: '274305667403',
+  projectId: 'kojastapp-c5512',
+  storageBucket: 'kojastapp-c5512.firebasestorage.app',
+);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  String? initError;
   bool firebaseReady = false;
 
   try {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(options: kAndroidFirebaseOptions);
     firebaseReady = true;
-  } catch (e) {
-    initError = e.toString();
+  } catch (_) {
     firebaseReady = false;
   }
 
-  FlutterError.onError = (FlutterErrorDetails details) {
-    FlutterError.presentError(details);
-  };
-
-  runApp(
-    KojastApp(
-      firebaseReady: firebaseReady,
-      initError: initError,
-    ),
-  );
+  runApp(KojastApp(firebaseReady: firebaseReady));
 }
 
 class KojastApp extends StatelessWidget {
   final bool firebaseReady;
-  final String? initError;
 
   const KojastApp({
     super.key,
     required this.firebaseReady,
-    this.initError,
   });
 
   @override
   Widget build(BuildContext context) {
-    Widget startScreen;
+    Widget startScreen = const LoginScreen();
 
-    if (initError != null && !firebaseReady) {
-      startScreen = Scaffold(
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: SingleChildScrollView(
-              child: Text(
-                'خطای راه‌اندازی Firebase:\n$initError',
-                textDirection: TextDirection.ltr,
-                style: const TextStyle(color: Colors.red, fontSize: 14),
-              ),
-            ),
-          ),
-        ),
-      );
-    } else {
-      startScreen = const LoginScreen();
-      if (firebaseReady) {
-        try {
-          final currentUser = FirebaseAuth.instance.currentUser;
-          if (currentUser != null) {
-            startScreen = HomeMapScreen(userEmail: currentUser.email);
-          }
-        } catch (e) {
-          startScreen = Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('خطای بررسی کاربر:\n$e'),
-              ),
-            ),
-          );
+    if (firebaseReady) {
+      try {
+        final currentUser = FirebaseAuth.instance.currentUser;
+        if (currentUser != null) {
+          startScreen = HomeMapScreen(userEmail: currentUser.email);
         }
+      } catch (_) {
+        startScreen = const LoginScreen();
       }
     }
 
     return MaterialApp(
       title: 'خانه من',
       debugShowCheckedModeBanner: false,
-      builder: (context, child) {
-        ErrorWidget.builder = (FlutterErrorDetails errorDetails) {
-          return Scaffold(
-            body: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SingleChildScrollView(
-                  child: Text(
-                    'خطای رندر صفحه:\n${errorDetails.exceptionAsString()}',
-                    textDirection: TextDirection.ltr,
-                    style: const TextStyle(color: Colors.red, fontSize: 13),
-                  ),
-                ),
-              ),
-            ),
-          );
-        };
-        return child ?? const SizedBox.shrink();
-      },
       theme: ThemeData(
         fontFamily: 'Calibri',
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF14284B)),
