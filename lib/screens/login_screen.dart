@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'home_map_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -17,7 +18,17 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _errorMessage;
   String? _connectedEmail;
 
+  Future<void> _goToHome({String? email}) async {
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => HomeMapScreen(userEmail: email),
+      ),
+    );
+  }
+
   Future<void> _handleGoogleSignIn() async {
+    if (_isSigningIn) return;
     setState(() {
       _isSigningIn = true;
       _errorMessage = null;
@@ -35,34 +46,28 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
+      final String? userEmail = account.email;
+
       setState(() {
         _isSigningIn = false;
-        _connectedEmail = account.email;
+        _connectedEmail = userEmail;
       });
 
-      await Future.delayed(const Duration(milliseconds: 350));
-      if (!mounted) return;
-
-      Navigator.pushReplacementNamed(
-        context,
-        '/home',
-        arguments: {
-          'email': account.email,
-          'displayName': account.displayName ?? 'کاربر گوگل',
-        },
-      );
+      await Future.delayed(const Duration(milliseconds: 250));
+      await _goToHome(email: userEmail);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isSigningIn = false;
-        _errorMessage =
-            'اتصال گوگل در این بیلد کامل نیست ($e). SHA-1 را در Firebase ثبت کن.';
+        _errorMessage = 'خطا در ورود گوگل: $e';
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final String safeError = _errorMessage ?? '';
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -72,7 +77,6 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // دکمه ورود با حساب گوگل در بالای صفحه
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -129,7 +133,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
-                      'متصل شد به: $_connectedEmail',
+                      'متصل شد به: ${_connectedEmail ?? ''}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Color(0xFF1B5E20),
@@ -140,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ],
 
-                if (_errorMessage != null) ...[
+                if (safeError.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -149,7 +153,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
-                      _errorMessage!,
+                      safeError,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Color(0xFFB71C1C),
@@ -204,8 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Spacer(),
 
                 TextButton(
-                  onPressed: () =>
-                      Navigator.pushReplacementNamed(context, '/home'),
+                  onPressed: () => _goToHome(),
                   child: const Text('ورود مهمان'),
                 ),
               ],
