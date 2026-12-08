@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'home_map_screen.dart';
@@ -46,7 +47,22 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      final String? userEmail = account.email;
+      try {
+        final GoogleSignInAuthentication googleAuth =
+            await account.authentication;
+        if (googleAuth.idToken != null || googleAuth.accessToken != null) {
+          final credential = GoogleAuthProvider.credential(
+            accessToken: googleAuth.accessToken,
+            idToken: googleAuth.idToken,
+          );
+          await FirebaseAuth.instance.signInWithCredential(credential);
+        }
+      } catch (_) {
+        // در صورت خطای توکن، ورود با ایمیل ادامه پیدا می‌کند
+      }
+
+      if (!mounted) return;
+      final String userEmail = account.email;
 
       setState(() {
         _isSigningIn = false;
