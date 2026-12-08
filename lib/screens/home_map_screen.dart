@@ -15,12 +15,6 @@ class HomeItem {
     required this.roomId,
   });
 
-  Map<String, dynamic> toMap() => {
-        'name': name,
-        'roomId': roomId,
-        'createdAt': FieldValue.serverTimestamp(),
-      };
-
   factory HomeItem.fromDoc(DocumentSnapshot doc) {
     final raw = doc.data();
     final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
@@ -138,22 +132,6 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
           'email': widget.userEmail ?? FirebaseAuth.instance.currentUser?.email ?? 'guest',
           'updatedAt': FieldValue.serverTimestamp(),
         });
-
-        final existingItems = await _itemsCol.limit(1).get();
-        if (existingItems.docs.isEmpty) {
-          final defaults = [
-            {'name': 'کنترل تلویزیون', 'roomId': 'living'},
-            {'name': 'شارژر گوشی', 'roomId': 'bedroom'},
-            {'name': 'کلید یدک', 'roomId': 'kitchen'},
-            {'name': 'پاسپورت و مدارک', 'roomId': 'custom'},
-          ];
-          for (final item in defaults) {
-            await _itemsCol.add({
-              ...item,
-              'createdAt': FieldValue.serverTimestamp(),
-            });
-          }
-        }
       }
 
       _metaSub = _homeDoc.snapshots().listen((docSnap) {
