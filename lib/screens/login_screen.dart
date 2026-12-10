@@ -28,6 +28,16 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  Future<void> _ensureFirebaseSession() async {
+    try {
+      if (FirebaseAuth.instance.currentUser == null) {
+        await FirebaseAuth.instance.signInAnonymously();
+      }
+    } catch (_) {
+      // در صورت عدم دسترسی به Auth، برنامه همچنان وارد صفحه خانه می‌شود
+    }
+  }
+
   Future<void> _handleGoogleSignIn() async {
     if (_isSigningIn) return;
     setState(() {
@@ -56,9 +66,11 @@ class _LoginScreenState extends State<LoginScreen> {
             idToken: googleAuth.idToken,
           );
           await FirebaseAuth.instance.signInWithCredential(credential);
+        } else {
+          await _ensureFirebaseSession();
         }
       } catch (_) {
-        // در صورت خطای توکن، ورود با ایمیل ادامه پیدا می‌کند
+        await _ensureFirebaseSession();
       }
 
       if (!mounted) return;
@@ -69,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _connectedEmail = userEmail;
       });
 
-      await Future.delayed(const Duration(milliseconds: 250));
+      await Future.delayed(const Duration(milliseconds: 200));
       await _goToHome(email: userEmail);
     } catch (e) {
       if (!mounted) return;
@@ -224,7 +236,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Spacer(),
 
                 TextButton(
-                  onPressed: () => _goToHome(),
+                  onPressed: () async {
+                    await _ensureFirebaseSession();
+                    await _goToHome();
+                  },
                   child: const Text('ورود مهمان'),
                 ),
               ],
