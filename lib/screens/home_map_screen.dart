@@ -2,16 +2,20 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'login_screen.dart';
 
 class HomeItem {
   final String id;
   final String name;
+  final String description;
   final String roomId;
 
   const HomeItem({
     required this.id,
     required this.name,
+    this.description = '',
     required this.roomId,
   });
 
@@ -21,6 +25,7 @@ class HomeItem {
     return HomeItem(
       id: doc.id,
       name: (data['name'] ?? '').toString(),
+      description: (data['description'] ?? '').toString(),
       roomId: (data['roomId'] ?? 'living').toString(),
     );
   }
@@ -29,14 +34,12 @@ class HomeItem {
 class RoomSection {
   final String id;
   String title;
-  final bool isEditable;
   final IconData icon;
   final Color accentColor;
 
   RoomSection({
     required this.id,
     required this.title,
-    required this.isEditable,
     required this.icon,
     required this.accentColor,
   });
@@ -62,7 +65,6 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _homeTitle = 'خانه من';
-  String _customRoomTitle = 'بخش دلخواه';
   String? _selectedRoomId = 'living';
   bool _isLoading = true;
 
@@ -100,28 +102,24 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       RoomSection(
         id: 'living',
         title: 'پذیرایی',
-        isEditable: false,
         icon: Icons.weekend_rounded,
         accentColor: _burgundy,
       ),
       RoomSection(
         id: 'bedroom',
         title: 'اتاق خواب‌ها',
-        isEditable: false,
         icon: Icons.bed_rounded,
         accentColor: _navy,
       ),
       RoomSection(
         id: 'kitchen',
         title: 'آشپزخانه',
-        isEditable: false,
         icon: Icons.kitchen_rounded,
         accentColor: const Color(0xFF8C2D42),
       ),
       RoomSection(
         id: 'custom',
-        title: _customRoomTitle,
-        isEditable: true,
+        title: 'بخش دلخواه',
         icon: Icons.grid_view_rounded,
         accentColor: const Color(0xFF233D6B),
       ),
@@ -135,8 +133,15 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       if (!snap.exists) {
         await _homeDoc.set({
           'homeTitle': 'خانه من',
-          'customRoomTitle': 'بخش دلخواه',
-          'email': widget.userEmail ?? FirebaseAuth.instance.currentUser?.email ?? 'guest',
+          'roomTitles': {
+            'living': _rooms[0].title,
+            'bedroom': _rooms[1].title,
+            'kitchen': _rooms[2].title,
+            'custom': _rooms[3].title,
+          },
+          'email': widget.userEmail ??
+              FirebaseAuth.instance.currentUser?.email ??
+              'guest',
           'updatedAt': FieldValue.serverTimestamp(),
         });
       }
@@ -146,32 +151,53 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
         final raw = docSnap.data();
         final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
         final newHomeTitle = (data['homeTitle'] ?? 'خانه من').toString();
-        final newCustomTitle = (data['customRoomTitle'] ?? 'بخش دلخواه').toString();
+        final rawRooms = data['roomTitles'];
+        final roomMap =
+            rawRooms is Map ? Map<String, dynamic>.from(rawRooms) : <String, dynamic>{};
+
         setState(() {
           _homeTitle = newHomeTitle.isEmpty ? 'خانه من' : newHomeTitle;
-          _customRoomTitle = newCustomTitle.isEmpty ? 'بخش دلخواه' : newCustomTitle;
-          _rooms[3].title = _customRoomTitle;
+          for (final room in _rooms) {
+            final customVal = roomMap[room.id]?.toString().trim() ?? '';
+            if (customVal.isNotEmpty) {
+              room.title = customVal;
+            }
+          }
           _isLoading = false;
         });
-      }, onError: (_) {
-        if (mounted) setState(() => _isLoading = false);
+      }, onError: (e) {
+        if (mounted) {
+          setState(() => _isLoading = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('خطا در همگام‌سازی اطلاعات: $e')),
+          );
+        }
       });
 
-      _itemsSub = _itemsCol.orderBy('createdAt', descending: false).snapshots().listen(
+      _itemsSub = _itemsCol.snapshots().listen(
         (querySnap) {
           if (!mounted) return;
+          final loaded = querySnap.docs.map((d) => HomeItem.fromDoc(d)).toList();
           setState(() {
-            _items = querySnap.docs.map((d) => HomeItem.fromDoc(d)).toList();
+            _items = loaded;
             _isLoading = false;
           });
         },
-        onError: (_) {
-          if (mounted) setState(() => _isLoading = false);
+        onError: (e) {
+          if (mounted) {
+            setState(() => _isLoading = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('خطا در دریافت وسایل: $e')),
+            );
+          }
         },
       );
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطای اتصال به فضای ابری: $e')),
+        );
       }
     }
   }
@@ -216,7 +242,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
               child: const Text('لغو'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _navy,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => Navigator.pop(context, controller.text.trim()),
               child: const Text('ذخیره'),
             ),
@@ -242,7 +271,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     }
   }
 
-  Future<void> _editCustomRoomName(RoomSection room) async {
+  Future<void> _editRoomName(RoomSection room) async {
     final controller = TextEditingController(text: room.title);
     final result = await showDialog<String>(
       context: context,
@@ -250,15 +279,14 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
         textDirection: TextDirection.rtl,
         child: AlertDialog(
           title: const Text(
-            'نام‌گذاری بخش چهارم',
+            'ویرایش نام بخش',
             style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
           ),
           content: TextField(
             controller: controller,
             autofocus: true,
             decoration: const InputDecoration(
-              labelText: 'نام بخش مورد نظر',
-              hintText: 'مثلاً: بالکن، انباری، دفتر کار...',
+              labelText: 'نام جدید بخش',
               border: OutlineInputBorder(),
             ),
           ),
@@ -268,7 +296,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
               child: const Text('لغو'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _burgundy, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _burgundy,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => Navigator.pop(context, controller.text.trim()),
               child: const Text('ذخیره'),
             ),
@@ -278,13 +309,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     );
 
     if (result != null && result.isNotEmpty) {
-      setState(() {
-        room.title = result;
-        _customRoomTitle = result;
-      });
+      setState(() => room.title = result);
       try {
         await _homeDoc.set({
-          'customRoomTitle': result,
+          'roomTitles': {room.id: result},
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       } catch (e) {
@@ -297,53 +325,72 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
     }
   }
 
-  Future<void> _addItemDialog() async {
-    final nameController = TextEditingController();
-    String chosenRoomId = _selectedRoomId ?? _rooms.first.id;
+  Future<void> _openItemFormDialog({HomeItem? existingItem}) async {
+    final nameController = TextEditingController(text: existingItem?.name ?? '');
+    final descController =
+        TextEditingController(text: existingItem?.description ?? '');
+    String chosenRoomId =
+        existingItem?.roomId ?? _selectedRoomId ?? _rooms.first.id;
+    final bool isEditing = existingItem != null;
 
-    final created = await showDialog<bool>(
+    final saved = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => Directionality(
           textDirection: TextDirection.rtl,
           child: AlertDialog(
-            title: const Text(
-              'افزودن وسیله جدید',
-              style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
+            title: Text(
+              isEditing ? 'ویرایش وسیله' : 'افزودن وسیله جدید',
+              style: const TextStyle(
+                fontFamily: 'Calibri',
+                fontWeight: FontWeight.bold,
+              ),
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'نام وسیله',
-                    border: OutlineInputBorder(),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'نام وسیله',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: chosenRoomId,
-                  decoration: const InputDecoration(
-                    labelText: 'بخش / اتاق',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: descController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'توضیحات (اختیاری)',
+                      hintText: 'مثلاً: داخل کشوی پایینی یا جعبه آبی...',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                  items: _rooms
-                      .map(
-                        (r) => DropdownMenuItem<String>(
-                          value: r.id,
-                          child: Text(r.title),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() => chosenRoomId = val);
-                    }
-                  },
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: chosenRoomId,
+                    decoration: const InputDecoration(
+                      labelText: 'محل نگهداری',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _rooms
+                        .map(
+                          (r) => DropdownMenuItem<String>(
+                            value: r.id,
+                            child: Text(r.title),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setDialogState(() => chosenRoomId = val);
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -351,13 +398,16 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                 child: const Text('لغو'),
               ),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _navy,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: () {
                   if (nameController.text.trim().isNotEmpty) {
                     Navigator.pop(context, true);
                   }
                 },
-                child: const Text('افزودن'),
+                child: Text(isEditing ? 'ذخیره تغییرات' : 'افزودن'),
               ),
             ],
           ),
@@ -365,19 +415,58 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (created == true) {
+    if (saved == true) {
       final cleanName = nameController.text.trim();
+      final cleanDesc = descController.text.trim();
+
       setState(() => _selectedRoomId = chosenRoomId);
+
       try {
-        await _itemsCol.add({
-          'name': cleanName,
-          'roomId': chosenRoomId,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+        if (isEditing) {
+          final updated = HomeItem(
+            id: existingItem.id,
+            name: cleanName,
+            description: cleanDesc,
+            roomId: chosenRoomId,
+          );
+          setState(() {
+            final idx = _items.indexWhere((e) => e.id == existingItem.id);
+            if (idx != -1) {
+              _items[idx] = updated;
+            }
+          });
+          await _itemsCol.doc(existingItem.id).update({
+            'name': cleanName,
+            'description': cleanDesc,
+            'roomId': chosenRoomId,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } else {
+          final docRef = await _itemsCol.add({
+            'name': cleanName,
+            'description': cleanDesc,
+            'roomId': chosenRoomId,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+          if (mounted) {
+            setState(() {
+              if (!_items.any((e) => e.id == docRef.id)) {
+                _items.add(
+                  HomeItem(
+                    id: docRef.id,
+                    name: cleanName,
+                    description: cleanDesc,
+                    roomId: chosenRoomId,
+                  ),
+                );
+              }
+            });
+          }
+        }
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطا در ذخیره وسیله: $e')),
+            SnackBar(content: Text('خطا در ذخیره اطلاعات: $e')),
           );
         }
       }
@@ -409,8 +498,18 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
   Future<void> _signOut() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('saved_user_email');
+    } catch (_) {}
+
+    try {
+      await GoogleSignIn().signOut();
+    } catch (_) {}
+
+    try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
+
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -464,28 +563,54 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                         : ListView.separated(
                             controller: scrollController,
                             itemCount: _items.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final item = _items[index];
+                              final subParts = <String>[
+                                'محل: ${_roomTitleById(item.roomId)}',
+                                if (item.description.isNotEmpty)
+                                  item.description,
+                              ];
                               return ListTile(
-                                leading: const Icon(Icons.inventory_2_outlined, color: _burgundy),
+                                leading: const Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: _burgundy,
+                                ),
                                 title: Text(
                                   item.name,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
                                 ),
-                                subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
-                                trailing: IconButton(
-                                  icon: const Icon(Icons.delete_outline, color: _burgundy),
-                                  tooltip: 'حذف وسیله',
-                                  onPressed: () async {
-                                    await _deleteItem(item);
-                                    setSheetState(() {});
-                                  },
+                                subtitle: Text(subParts.join(' • ')),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        color: _navy,
+                                      ),
+                                      tooltip: 'ویرایش وسیله',
+                                      onPressed: () async {
+                                        Navigator.pop(context);
+                                        await _openItemFormDialog(
+                                            existingItem: item);
+                                      },
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: _burgundy,
+                                      ),
+                                      tooltip: 'حذف وسیله',
+                                      onPressed: () async {
+                                        await _deleteItem(item);
+                                        setSheetState(() {});
+                                      },
+                                    ),
+                                  ],
                                 ),
-                                onTap: () {
-                                  setState(() => _selectedRoomId = item.roomId);
-                                  Navigator.pop(context);
-                                },
                               );
                             },
                           ),
@@ -502,9 +627,12 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
   List<HomeItem> get _filteredItems {
     final q = _searchQuery.trim().toLowerCase();
     return _items.where((item) {
-      final matchesRoom = q.isNotEmpty || _selectedRoomId == null || item.roomId == _selectedRoomId;
+      final matchesRoom = q.isNotEmpty ||
+          _selectedRoomId == null ||
+          item.roomId == _selectedRoomId;
       final matchesQuery = q.isEmpty ||
           item.name.toLowerCase().contains(q) ||
+          item.description.toLowerCase().contains(q) ||
           _roomTitleById(item.roomId).toLowerCase().contains(q);
       return matchesRoom && matchesQuery;
     }).toList();
@@ -542,7 +670,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
               ),
               const SizedBox(width: 6),
               IconButton(
-                icon: const Icon(Icons.edit_outlined, size: 20, color: Colors.white),
+                icon: const Icon(Icons.edit_outlined,
+                    size: 20, color: Colors.white),
                 tooltip: 'ویرایش نام خانه',
                 onPressed: _editHomeName,
               ),
@@ -560,7 +689,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.home_work_rounded, color: Colors.white, size: 36),
+                    const Icon(Icons.home_work_rounded,
+                        color: Colors.white, size: 36),
                     const SizedBox(height: 10),
                     Text(
                       _homeTitle,
@@ -574,7 +704,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                     const SizedBox(height: 4),
                     Text(
                       activeEmail,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                   ],
                 ),
@@ -583,7 +714,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                 leading: const Icon(Icons.list_alt_rounded, color: _navy),
                 title: const Text(
                   'لیست کلیه وسایل',
-                  style: TextStyle(fontFamily: 'Calibri', fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                      fontFamily: 'Calibri', fontWeight: FontWeight.bold),
                 ),
                 trailing: Text('${_items.length}'),
                 onTap: _showAllItemsSheet,
@@ -636,7 +768,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
         floatingActionButton: FloatingActionButton(
           backgroundColor: _burgundy,
           foregroundColor: Colors.white,
-          onPressed: _addItemDialog,
+          onPressed: () => _openItemFormDialog(),
           child: const Icon(Icons.add),
         ),
         body: _isLoading
@@ -650,7 +782,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                       controller: _searchController,
                       onChanged: (val) => setState(() => _searchQuery = val),
                       decoration: InputDecoration(
-                        hintText: 'جستجوی وسیله یا بخش...',
+                        hintText: 'جستجوی وسیله، توضیحات یا محل...',
                         prefixIcon: const Icon(Icons.search, color: _navy),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
@@ -674,7 +806,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: _rooms.length,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 2,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
@@ -682,8 +815,10 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                       ),
                       itemBuilder: (context, index) {
                         final room = _rooms[index];
-                        final isSelected = _selectedRoomId == room.id && _searchQuery.isEmpty;
-                        final count = _items.where((i) => i.roomId == room.id).length;
+                        final isSelected =
+                            _selectedRoomId == room.id && _searchQuery.isEmpty;
+                        final count =
+                            _items.where((i) => i.roomId == room.id).length;
 
                         return GestureDetector(
                           onTap: () {
@@ -706,29 +841,34 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Icon(
                                       room.icon,
-                                      color: isSelected ? Colors.white : room.accentColor,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : room.accentColor,
                                       size: 26,
                                     ),
-                                    if (room.isEditable)
-                                      InkWell(
-                                        onTap: () => _editCustomRoomName(room),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(4),
-                                          child: Icon(
-                                            Icons.edit_rounded,
-                                            size: 18,
-                                            color: isSelected ? Colors.white : room.accentColor,
-                                          ),
+                                    InkWell(
+                                      onTap: () => _editRoomName(room),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(4),
+                                        child: Icon(
+                                          Icons.edit_rounded,
+                                          size: 18,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : room.accentColor,
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Flexible(
                                       child: Text(
@@ -738,7 +878,9 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                                           fontFamily: 'Calibri',
                                           fontWeight: FontWeight.bold,
                                           fontSize: 16,
-                                          color: isSelected ? Colors.white : Colors.black87,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : Colors.black87,
                                         ),
                                       ),
                                     ),
@@ -747,7 +889,9 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                                       style: TextStyle(
                                         fontFamily: 'Calibri',
                                         fontWeight: FontWeight.bold,
-                                        color: isSelected ? Colors.white70 : Colors.black54,
+                                        color: isSelected
+                                            ? Colors.white70
+                                            : Colors.black54,
                                       ),
                                     ),
                                   ],
@@ -804,7 +948,8 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: ListTile(
-                              leading: const Icon(Icons.place_outlined, color: _burgundy),
+                              leading: const Icon(Icons.place_outlined,
+                                  color: _burgundy),
                               title: Text(
                                 item.name,
                                 style: const TextStyle(
@@ -812,11 +957,35 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              subtitle: Text('بخش: ${_roomTitleById(item.roomId)}'),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline, color: _burgundy),
-                                tooltip: 'حذف وسیله',
-                                onPressed: () => _deleteItem(item),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('محل: ${_roomTitleById(item.roomId)}'),
+                                  if (item.description.isNotEmpty)
+                                    Text(
+                                      item.description,
+                                      style: const TextStyle(
+                                          color: Colors.black54, fontSize: 12.5),
+                                    ),
+                                ],
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_outlined,
+                                        color: _navy),
+                                    tooltip: 'ویرایش وسیله',
+                                    onPressed: () =>
+                                        _openItemFormDialog(existingItem: item),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline,
+                                        color: _burgundy),
+                                    tooltip: 'حذف وسیله',
+                                    onPressed: () => _deleteItem(item),
+                                  ),
+                                ],
                               ),
                             ),
                           );
