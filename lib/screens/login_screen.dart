@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'home_map_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -33,9 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (FirebaseAuth.instance.currentUser == null) {
         await FirebaseAuth.instance.signInAnonymously();
       }
-    } catch (_) {
-      // در صورت عدم دسترسی به Auth، برنامه همچنان وارد صفحه خانه می‌شود
-    }
+    } catch (_) {}
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -46,6 +45,11 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
+      // اگر نشست قبلی باز مانده بود، اول خارج می‌کنیم تا پنجره انتخاب حساب نمایش داده شود
+      try {
+        await _googleSignIn.signOut();
+      } catch (_) {}
+
       final GoogleSignInAccount? account = await _googleSignIn.signIn();
       if (!mounted) return;
 
@@ -75,6 +79,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
       final String userEmail = account.email;
+
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('saved_user_email', userEmail);
+      } catch (_) {}
 
       setState(() {
         _isSigningIn = false;
