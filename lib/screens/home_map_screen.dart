@@ -73,12 +73,19 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
   StreamSubscription? _itemsSub;
 
   String get _uid {
+    final rawEmail =
+        (widget.userEmail ?? FirebaseAuth.instance.currentUser?.email ?? '')
+            .trim()
+            .toLowerCase();
+    if (rawEmail.isNotEmpty) {
+      final safeEmail = rawEmail.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      return 'email_$safeEmail';
+    }
     final user = FirebaseAuth.instance.currentUser;
     if (user != null && user.uid.isNotEmpty) {
       return user.uid;
     }
-    final emailKey = (widget.userEmail ?? 'guest').replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    return 'local_$emailKey';
+    return 'guest_default';
   }
 
   DocumentReference get _homeDoc =>
