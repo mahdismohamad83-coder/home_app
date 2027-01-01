@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -18,15 +20,26 @@ class HomeItem {
     required this.roomId,
   });
 
-  factory HomeItem.fromDoc(DocumentSnapshot doc) {
-    final raw = doc.data();
-    final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'roomId': roomId,
+      };
+
+  factory HomeItem.fromMap(Map<String, dynamic> data, {String? fallbackId}) {
     return HomeItem(
-      id: doc.id,
+      id: (data['id'] ?? fallbackId ?? '').toString(),
       name: (data['name'] ?? '').toString(),
       description: (data['description'] ?? '').toString(),
       roomId: (data['roomId'] ?? 'living').toString(),
     );
+  }
+
+  factory HomeItem.fromDoc(DocumentSnapshot doc) {
+    final raw = doc.data();
+    final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+    return HomeItem.fromMap(data, fallbackId: doc.id);
   }
 }
 
@@ -66,6 +79,7 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
   String _homeTitle = 'خانه من';
   String? _selectedRoomId = 'living';
   bool _isLoading = true;
+  bool _cloudSynced = false;
 
   late final List<RoomSection> _rooms;
   List<HomeItem> _items = [];
@@ -87,6 +101,11 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       return user.uid;
     }
     return 'guest_default';
+  }
+
+  File get _localCacheFile {
+    final dir = Directory.systemTemp;
+    return File('${dir.path}/kojast_cache_$_uid.json');
   }
 
   DocumentReference get _homeDoc =>
@@ -123,80 +142,128 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
         accentColor: const Color(0xFF233D6B),
       ),
     ];
+    _initData();
+  }
+
+  Future<void> _initData() async {
+    await _loadLocalCache();
+    if (mounted) {
+      setState(() => _isLoading = false);
+    }
     _startCloudSync();
+  }
+
+  Future<void> _loadLocalCache() async {
+    try {
+      final file = _localCacheFile;
+      if (!await file.exists()) return;
+      final content = await file.readAsString();
+      if (content.trim().isEmpty) return;
+      final decoded = jsonDecode(content);
+      if (decoded is! Map<String, dynamic>) return;
+
+      final cachedHomeTitle = (decoded['homeTitle'] ?? '').toString().trim();
+      final rawRooms = decoded['roomTitles'];
+      final rawItems = decoded['items'];
+
+      if (!mounted) return;
+      setState(() {
+        if (cachedHomeTitle.isNotEmpty) {
+          _homeTitle = cachedHomeTitle;
+        }
+        if (rawRooms is Map) {
+          for (final room in _rooms) {
+            final val = rawRooms[room.id]?.toString().trim() ?? '';
+            if (val.isNotEmpty) room.title = val;
+          }
+        }
+        if (rawItems is List) {
+          _items = rawItems
+              .whereType()
+              .map((m) => HomeItem.fromMap(Map<String, dynamic>.from(m)))
+              .toList();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveLocalCache() async {
+    try {
+      final roomTitles = <String, String>{
+        for (final room in _rooms) room.id: room.title,
+      };
+      final payload = {
+        'homeTitle': _homeTitle,
+        'roomTitles': roomTitles,
+        'items': _items.map((e) => e.toMap()).toList(),
+      };
+      await _localCacheFile.writeAsString(jsonEncode(payload), flush: true);
+    } catch (_) {}
   }
 
   Future<void> _startCloudSync() async {
     try {
-      final snap = await _homeDoc.get();
+      final snap = await _homeDoc.get().timeout(const Duration(seconds: 5));
       if (!snap.exists) {
-        await _homeDoc.set({
-          'homeTitle': 'خانه من',
-          'roomTitles': {
-            'living': _rooms[0].title,
-            'bedroom': _rooms[1].title,
-            'kitchen': _rooms[2].title,
-            'custom': _rooms[3].title,
-          },
-          'email': widget.userEmail ??
-              FirebaseAuth.instance.currentUser?.email ??
-              'guest',
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
+        await _homeDoc
+            .set({
+              'homeTitle': _homeTitle,
+              'roomTitles': {
+                for (final r in _rooms) r.id: r.title,
+              },
+              'email': widget.userEmail ??
+                  FirebaseAuth.instance.currentUser?.email ??
+                  'guest',
+              'updatedAt': FieldValue.serverTimestamp(),
+            })
+            .timeout(const Duration(seconds: 5));
+      }
+
+      if (mounted) {
+        setState(() => _cloudSynced = true);
       }
 
       _metaSub = _homeDoc.snapshots().listen((docSnap) {
         if (!mounted || !docSnap.exists) return;
         final raw = docSnap.data();
         final data = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
-        final newHomeTitle = (data['homeTitle'] ?? 'خانه من').toString();
+        final remoteHomeTitle = (data['homeTitle'] ?? '').toString().trim();
         final rawRooms = data['roomTitles'];
-        final roomMap =
-            rawRooms is Map ? Map<String, dynamic>.from(rawRooms) : <String, dynamic>{};
+        final roomMap = rawRooms is Map
+            ? Map<String, dynamic>.from(rawRooms)
+            : <String, dynamic>{};
 
         setState(() {
-          _homeTitle = newHomeTitle.isEmpty ? 'خانه من' : newHomeTitle;
+          _cloudSynced = true;
+          if (remoteHomeTitle.isNotEmpty) {
+            _homeTitle = remoteHomeTitle;
+          }
           for (final room in _rooms) {
             final customVal = roomMap[room.id]?.toString().trim() ?? '';
             if (customVal.isNotEmpty) {
               room.title = customVal;
             }
           }
-          _isLoading = false;
         });
-      }, onError: (e) {
-        if (mounted) {
-          setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطا در همگام‌سازی اطلاعات: $e')),
-          );
-        }
+        _saveLocalCache();
       });
 
-      _itemsSub = _itemsCol.snapshots().listen(
-        (querySnap) {
-          if (!mounted) return;
-          final loaded = querySnap.docs.map((d) => HomeItem.fromDoc(d)).toList();
+      _itemsSub = _itemsCol.snapshots().listen((querySnap) {
+        if (!mounted) return;
+        final cloudItems = querySnap.docs.map((d) => HomeItem.fromDoc(d)).toList();
+        if (cloudItems.isNotEmpty || _cloudSynced) {
           setState(() {
-            _items = loaded;
-            _isLoading = false;
+            _cloudSynced = true;
+            if (cloudItems.isNotEmpty) {
+              _items = cloudItems;
+            }
           });
-        },
-        onError: (e) {
-          if (mounted) {
-            setState(() => _isLoading = false);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('خطا در دریافت وسایل: $e')),
-            );
-          }
-        },
-      );
-    } catch (e) {
+          _saveLocalCache();
+        }
+      });
+    } catch (_) {
       if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطای اتصال به فضای ابری: $e')),
-        );
+        setState(() => _cloudSynced = false);
       }
     }
   }
@@ -255,18 +322,15 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
     if (result != null && result.isNotEmpty) {
       setState(() => _homeTitle = result);
+      await _saveLocalCache();
       try {
-        await _homeDoc.set({
-          'homeTitle': result,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطا در ذخیره نام خانه: $e')),
-          );
-        }
-      }
+        await _homeDoc
+            .set({
+              'homeTitle': result,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
     }
   }
 
@@ -309,18 +373,15 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
 
     if (result != null && result.isNotEmpty) {
       setState(() => room.title = result);
+      await _saveLocalCache();
       try {
-        await _homeDoc.set({
-          'roomTitles': {room.id: result},
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطا در ذخیره نام بخش: $e')),
-          );
-        }
-      }
+        await _homeDoc
+            .set({
+              'roomTitles': {room.id: result},
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
     }
   }
 
@@ -414,91 +475,89 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
       ),
     );
 
-    if (saved == true) {
-      final cleanName = nameController.text.trim();
-      final cleanDesc = descController.text.trim();
+    if (saved != true) return;
 
-      setState(() => _selectedRoomId = chosenRoomId);
+    final cleanName = nameController.text.trim();
+    final cleanDesc = descController.text.trim();
+    final itemId = existingItem?.id ??
+        'item_${DateTime.now().microsecondsSinceEpoch}';
 
-      try {
-        if (isEditing) {
-          final updated = HomeItem(
-            id: existingItem.id,
-            name: cleanName,
-            description: cleanDesc,
-            roomId: chosenRoomId,
-          );
-          setState(() {
-            final idx = _items.indexWhere((e) => e.id == existingItem.id);
-            if (idx != -1) {
-              _items[idx] = updated;
-            }
-          });
-          await _itemsCol.doc(existingItem.id).update({
+    final itemObj = HomeItem(
+      id: itemId,
+      name: cleanName,
+      description: cleanDesc,
+      roomId: chosenRoomId,
+    );
+
+    setState(() {
+      _selectedRoomId = chosenRoomId;
+      if (isEditing) {
+        final idx = _items.indexWhere((e) => e.id == existingItem.id);
+        if (idx != -1) {
+          _items[idx] = itemObj;
+        } else {
+          _items.add(itemObj);
+        }
+      } else {
+        _items.add(itemObj);
+      }
+    });
+
+    await _saveLocalCache();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isEditing ? 'تغییرات ذخیره شد' : '«$cleanName» ذخیره شد',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+
+    try {
+      await _itemsCol
+          .doc(itemId)
+          .set({
+            'id': itemId,
             'name': cleanName,
             'description': cleanDesc,
             'roomId': chosenRoomId,
             'updatedAt': FieldValue.serverTimestamp(),
-          });
-        } else {
-          final docRef = await _itemsCol.add({
-            'name': cleanName,
-            'description': cleanDesc,
-            'roomId': chosenRoomId,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-          if (mounted) {
-            setState(() {
-              if (!_items.any((e) => e.id == docRef.id)) {
-                _items.add(
-                  HomeItem(
-                    id: docRef.id,
-                    name: cleanName,
-                    description: cleanDesc,
-                    roomId: chosenRoomId,
-                  ),
-                );
-              }
-            });
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطا در ذخیره اطلاعات: $e')),
-          );
-        }
-      }
-    }
+          }, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
   }
 
   Future<void> _deleteItem(HomeItem item) async {
     setState(() {
       _items.removeWhere((element) => element.id == item.id);
     });
-    try {
-      await _itemsCol.doc(item.id).delete();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('«${item.name}» حذف شد'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطا در حذف وسیله: $e')),
-        );
-      }
+    await _saveLocalCache();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('«${item.name}» حذف شد'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
+
+    try {
+      await _itemsCol
+          .doc(item.id)
+          .delete()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {}
   }
 
   Future<void> _signOut() async {
     try {
       await GoogleSignIn().signOut();
     } catch (_) {}
+
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
@@ -699,6 +758,13 @@ class _HomeMapScreenState extends State<HomeMapScreen> {
                       activeEmail,
                       style:
                           const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _cloudSynced
+                          ? 'وضعیت: همگام با فضای ابری'
+                          : 'وضعیت: ذخیره محلی (آماده همگام‌سازی)',
+                      style: const TextStyle(color: Colors.white60, fontSize: 11.5),
                     ),
                   ],
                 ),
